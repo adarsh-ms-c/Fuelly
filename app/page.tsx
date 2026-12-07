@@ -246,7 +246,7 @@ if (loggedInRole === "ADMIN") {
         <nav className={mobileMenu ? "nav-links nav-open" : "nav-links"}>
           <a href="#how-it-works" onClick={() => setMobileMenu(false)}>How it works</a><a href="#fuel-prices" onClick={() => setMobileMenu(false)}>Fuel prices</a><a href="#why-fuelly" onClick={() => setMobileMenu(false)}>Why Fuelly</a>
         </nav>
-        <div className="header-actions">{account ? <><span className="welcome-user">Hi, {account.user.name.split(" ")[0]}</span><button className="text-button" onClick={logout}>Sign out</button><a className="button button-dark button-small" href="#order">Get fuel <Icon name="arrow" size={16} /></a></> : <><button className="text-button" onClick={() => { setAdminLogin(false); setModal("login"); }}>Log in</button><a className="button button-dark button-small" href="#order">Get fuel <Icon name="arrow" size={16} /></a></>}</div>
+        <div className="header-actions">{account ? <><span className="welcome-user">Hi, {account.user.name.split(" ")[0]}</span><button className="text-button" onClick={logout}>Sign out</button></> : <button className="button button-dark button-small" onClick={() => { setAdminLogin(false); setModal("login"); }}>Log in <Icon name="arrow" size={16} /></button>}</div>
       </header>
 
       <section className="hero" id="home">
