@@ -199,7 +199,7 @@ const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
         method: "POST",
         headers: { "Content-Type": "text/plain;charset=utf-8" },
         body: JSON.stringify({
-          action: "updateFuelPrice",
+          action: "updateFuel",
           token: account.token,
           fuelId: fuel.fuelId,
           fuelName: fuel.fuelName,
