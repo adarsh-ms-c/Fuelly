@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 
@@ -49,6 +49,8 @@ export default function Home() {
   const [selectedStation, setSelectedStation] = useState<FuelStation | null>(null);
   const [stationsLoading, setStationsLoading] = useState(false);
   const [stationsError, setStationsError] = useState("");
+  const [shouldLoadStations, setShouldLoadStations] = useState(false);
+  const stationMapPanelRef = useRef<HTMLElement | null>(null);
   const [locationBusy, setLocationBusy] = useState(false);
   const [account, setAccount] = useState<Account | null>(null);
   const [modal, setModal] = useState<"login" | "register" | null>(null);
@@ -81,9 +83,31 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
+    const panel = stationMapPanelRef.current;
+    if (!panel) return;
+    if (typeof IntersectionObserver === "undefined") {
+      const frame = window.requestAnimationFrame(() => {
+        setStationsLoading(true);
+        setShouldLoadStations(true);
+      });
+      return () => window.cancelAnimationFrame(frame);
+    }
+
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        setStationsLoading(true);
+        setStationsError("");
+        setShouldLoadStations(true);
+        observer.disconnect();
+      }
+    }, { rootMargin: "250px" });
+    observer.observe(panel);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!shouldLoadStations) return;
     const controller = new AbortController();
-    setStationsLoading(true);
-    setStationsError("");
     fetch("/api/fuel-stations", { signal: controller.signal })
       .then(async (response) => {
         const result = await response.json();
@@ -97,7 +121,7 @@ export default function Home() {
       })
       .finally(() => { if (!controller.signal.aborted) setStationsLoading(false); });
     return () => controller.abort();
-  }, []);
+  }, [shouldLoadStations]);
 
   const chosenFuel = fuel.find((item) => item.fuelName === selectedFuel) ?? initialFuel[0];
   const total = useMemo(() => chosenFuel.pricePerLitre * quantity, [chosenFuel, quantity]);
@@ -260,7 +284,7 @@ if (loggedInRole === "ADMIN") {
             </button>
             <p className="form-disclaimer"><Icon name="shield" size={14}/> Delivery charge is calculated after a partner accepts the order.</p>
           </form>
-          <aside className="station-map-panel"><div className="station-map-heading"><div><span className="aside-kicker">SELECT A PUMP</span><h3>IndianOil <em>stations</em></h3></div><span className="station-count">{fuelStations.length || (stationsLoading ? "…" : "0")}</span></div><p className="station-map-copy">Choose an IndianOil petrol pump by clicking its marker. Select a pump before placing your order.</p>{stationsLoading ? <div className="station-map-placeholder"><span>Loading IndianOil petrol pumps across India…</span></div> : stationsError ? <p className="station-map-error">{stationsError}</p> : <FuelStationMap latitude={coords?.latitude} longitude={coords?.longitude} stations={fuelStations} selectedStationId={selectedStation?.id ?? ""} onSelectStation={setSelectedStation} />}{selectedStation && <div className="selected-station-card"><div className="selected-station-heading"><strong>Selected pump</strong><button type="button" onClick={() => setSelectedStation(null)} aria-label="Remove selected pump">Remove</button></div><span>{selectedStation.name}</span>{selectedStation.address && <small>{selectedStation.address}</small>}</div>}{!coords && <p className="station-map-status">Use “Use my location” to show your location on the map.</p>}</aside>
+          <aside ref={stationMapPanelRef} className="station-map-panel"><div className="station-map-heading"><div><span className="aside-kicker">SELECT A PUMP</span><h3>IndianOil <em>stations</em></h3></div><span className="station-count">{fuelStations.length || (stationsLoading ? "…" : "0")}</span></div><p className="station-map-copy">Choose an IndianOil petrol pump by clicking its marker. Select a pump before placing your order.</p>{!shouldLoadStations || stationsLoading ? <div className="station-map-placeholder"><span>{stationsLoading ? "Loading IndianOil petrol pumps across India…" : "Map will load when you reach this section…"}</span></div> : stationsError ? <p className="station-map-error">{stationsError}</p> : <FuelStationMap latitude={coords?.latitude} longitude={coords?.longitude} stations={fuelStations} selectedStationId={selectedStation?.id ?? ""} onSelectStation={setSelectedStation} />}{selectedStation && <div className="selected-station-card"><div className="selected-station-heading"><strong>Selected pump</strong><button type="button" onClick={() => setSelectedStation(null)} aria-label="Remove selected pump">Remove</button></div><span>{selectedStation.name}</span>{selectedStation.address && <small>{selectedStation.address}</small>}</div>}{!coords && <p className="station-map-status">Use “Use my location” to show your location on the map.</p>}</aside>
         </div>
         <div className="order-reassurance"><span><Icon name="shield" size={16}/> Trusted, certified fuel</span><i/><span><Icon name="clock" size={16}/> Delivery on your schedule</span><i/><span><Icon name="bolt" size={16}/> Simple from start to finish</span></div>
       </section>

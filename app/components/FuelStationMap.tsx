@@ -29,6 +29,7 @@ export default function FuelStationMap({
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
+  const customerMarkerRef = useRef<L.Marker | null>(null);
   const stationLayers = useRef(new Map<string, L.CircleMarker>());
   const selectedStationIdRef = useRef(selectedStationId);
   const stationFeatures = useMemo<FeatureCollection<Point>>(() => ({
@@ -92,19 +93,7 @@ export default function FuelStationMap({
       },
     }).addTo(map);
 
-    const customerLatitude = Number(latitude);
-    const customerLongitude = Number(longitude);
-    const customerValid = latitude !== undefined && longitude !== undefined
-      && Number.isFinite(customerLatitude) && Number.isFinite(customerLongitude)
-      && Math.abs(customerLatitude) <= 90 && Math.abs(customerLongitude) <= 180;
-    if (customerValid) {
-      L.marker([customerLatitude, customerLongitude], { icon: customerIcon, zIndexOffset: 1000 })
-        .bindPopup("Your delivery location")
-        .addTo(map);
-    }
-
     const points: [number, number][] = stations.map((station) => [station.latitude, station.longitude]);
-    if (customerValid) points.push([customerLatitude, customerLongitude]);
     const fitFrame = window.requestAnimationFrame(() => {
       map.invalidateSize();
       if (points.length > 1) map.fitBounds(points, { padding: [24, 24], maxZoom: 6 });
@@ -116,10 +105,34 @@ export default function FuelStationMap({
       window.cancelAnimationFrame(fitFrame);
       map.off();
       map.remove();
+      customerMarkerRef.current = null;
       if (mapRef.current === map) mapRef.current = null;
       stationLayersForMap.clear();
     };
-  }, [latitude, longitude, stations, stationFeatures, onSelectStation]);
+  }, [stations, stationFeatures, onSelectStation]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    customerMarkerRef.current?.remove();
+    customerMarkerRef.current = null;
+
+    const customerLatitude = Number(latitude);
+    const customerLongitude = Number(longitude);
+    const customerValid = latitude !== undefined && longitude !== undefined
+      && Number.isFinite(customerLatitude) && Number.isFinite(customerLongitude)
+      && Math.abs(customerLatitude) <= 90 && Math.abs(customerLongitude) <= 180;
+    const points: [number, number][] = stations.map((station) => [station.latitude, station.longitude]);
+    if (customerValid) {
+      customerMarkerRef.current = L.marker([customerLatitude, customerLongitude], { icon: customerIcon, zIndexOffset: 1000 })
+        .bindPopup("Your delivery location")
+        .addTo(map);
+      points.push([customerLatitude, customerLongitude]);
+    }
+    if (points.length > 1) map.fitBounds(points, { padding: [24, 24], maxZoom: 6 });
+    else if (points.length === 1) map.setView(points[0], 5);
+  }, [latitude, longitude, stations]);
 
   useEffect(() => {
     selectedStationIdRef.current = selectedStationId;
