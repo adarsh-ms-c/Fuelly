@@ -14,6 +14,13 @@ type Stats = {
   totalPartners: number;
 };
 
+type FuelPrice = {
+  fuelId: string;
+  fuelName: string;
+  pricePerLitre: number;
+  availability: boolean;
+};
+
 
 type Order = {
   orderId: string;
@@ -77,6 +84,11 @@ export default function AdminPage() {
 
   const [stats, setStats] = useState<Stats>(emptyStats);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [fuelPrices, setFuelPrices] = useState<FuelPrice[]>([]);
+  const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
+  const [savingFuelId, setSavingFuelId] = useState("");
+  const [priceMessage, setPriceMessage] = useState("");
+  const [priceError, setPriceError] = useState(false);
 const [error, setError] = useState("");
 
 const [selectedStatus, setSelectedStatus] = useState("ALL");
@@ -154,6 +166,61 @@ const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
     }
   }, []);
 
+  const loadFuelPrices = useCallback(async () => {
+    if (!endpoint) return;
+    try {
+      const response = await fetch(`${endpoint}?action=listFuel`, { cache: "no-store" });
+      const result = await response.json();
+      if (!response.ok || !result.success || !Array.isArray(result.fuel)) {
+        throw new Error(result.message || "Could not load fuel prices.");
+      }
+      setFuelPrices(result.fuel);
+      setPriceDrafts(Object.fromEntries(result.fuel.map((fuel: FuelPrice) => [fuel.fuelId, String(fuel.pricePerLitre)])));
+    } catch (err) {
+      setPriceMessage(err instanceof Error ? err.message : "Could not load fuel prices.");
+      setPriceError(true);
+    }
+  }, []);
+
+  const saveFuelPrice = async (fuel: FuelPrice) => {
+    if (!account || !endpoint || savingFuelId) return;
+    const pricePerLitre = Number(priceDrafts[fuel.fuelId]);
+    if (!Number.isFinite(pricePerLitre) || pricePerLitre <= 0) {
+      setPriceMessage("Enter a price greater than zero.");
+      setPriceError(true);
+      return;
+    }
+
+    setSavingFuelId(fuel.fuelId);
+    setPriceMessage("");
+    setPriceError(false);
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({
+          action: "updateFuelPrice",
+          token: account.token,
+          fuelId: fuel.fuelId,
+          fuelName: fuel.fuelName,
+          pricePerLitre,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || "Could not update fuel price. The Apps Script backend must support updateFuelPrice.");
+      }
+      setPriceMessage(result.message || `${fuel.fuelName} price updated.`);
+      setFuelPrices((current) => current.map((item) => item.fuelId === fuel.fuelId ? { ...item, pricePerLitre } : item));
+      setPriceDrafts((current) => ({ ...current, [fuel.fuelId]: String(pricePerLitre) }));
+    } catch (err) {
+      setPriceMessage(err instanceof Error ? err.message : "Could not update fuel price.");
+      setPriceError(true);
+    } finally {
+      setSavingFuelId("");
+    }
+  };
+
   useEffect(() => {
     const savedAccount = localStorage.getItem("fuel-account");
 
@@ -177,11 +244,12 @@ const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
       setAccount(parsed);
       setAdminName(parsed.user.name || "Admin");
       loadDashboard(parsed.token);
+      loadFuelPrices();
     } catch {
       localStorage.removeItem("fuel-account");
       router.replace("/");
     }
-  }, [router, loadDashboard]);
+  }, [router, loadDashboard, loadFuelPrices]);
 const filteredOrders = orders.filter((order) => {
   const matchesStatus =
     selectedStatus === "ALL" ||
@@ -267,7 +335,11 @@ const filteredOrders = orders.filter((order) => {
           </div>
 
           <button
-            onClick={() => account && loadDashboard(account.token)}
+            onClick={() => {
+              if (!account) return;
+              loadDashboard(account.token);
+              loadFuelPrices();
+            }}
             disabled={refreshing}
             className="rounded-lg border border-slate-700 bg-slate-900 px-5 py-2 hover:bg-slate-800 disabled:opacity-50"
           >
@@ -302,6 +374,51 @@ const filteredOrders = orders.filter((order) => {
             </div>
           ))}
         </div>
+
+        <section className="mt-8 rounded-xl border border-slate-800 bg-slate-900 p-6">
+          <div className="mb-5">
+            <h3 className="text-xl font-semibold">Fuel Prices</h3>
+            <p className="mt-1 text-sm text-slate-400">Update the price per litre shown to customers.</p>
+          </div>
+          {priceMessage && (
+            <p className={`mb-4 rounded-lg p-3 text-sm ${priceError ? "bg-red-500/10 text-red-300" : "bg-green-500/10 text-green-300"}`} role="status">
+              {priceMessage}
+            </p>
+          )}
+          {fuelPrices.length === 0 ? (
+            <p className="text-sm text-slate-400">Loading fuel prices…</p>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2">
+              {fuelPrices.map((fuel) => (
+                <form
+                  key={fuel.fuelId}
+                  className="flex flex-wrap items-end gap-3 rounded-lg border border-slate-700 bg-slate-950 p-4"
+                  onSubmit={(event) => { event.preventDefault(); saveFuelPrice(fuel); }}
+                >
+                  <label className="min-w-[150px] flex-1 text-sm font-semibold">
+                    {fuel.fuelName} price per litre (₹)
+                    <input
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                      required
+                      value={priceDrafts[fuel.fuelId] ?? ""}
+                      onChange={(event) => setPriceDrafts((current) => ({ ...current, [fuel.fuelId]: event.target.value }))}
+                      className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white outline-none focus:border-blue-500"
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={Boolean(savingFuelId)}
+                    className="rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                  >
+                    {savingFuelId === fuel.fuelId ? "Saving…" : "Save price"}
+                  </button>
+                </form>
+              ))}
+            </div>
+          )}
+        </section>
 
         {/* Order Management */}
         <div className="mt-8 rounded-xl border border-slate-800 bg-slate-900 p-6">
